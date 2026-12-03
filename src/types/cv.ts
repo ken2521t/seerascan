@@ -8,6 +8,28 @@ export type CvTemplateId =
   | 'bilingual'
   | 'techmono';
 
+export type CvFontPreset = 'sans' | 'editorial' | 'mono';
+export type CvDensity = 'compact' | 'standard' | 'airy';
+export type CvHeaderAlign = 'start' | 'center';
+export type CvSectionKey =
+  | 'summary'
+  | 'experience'
+  | 'education'
+  | 'skills'
+  | 'certifications'
+  | 'languages';
+
+export type ExportFormatId = 'pdf' | 'doc' | 'html' | 'txt' | 'md' | 'json';
+
+export interface CvStyleConfig {
+  accentColor: string;
+  fontPreset: CvFontPreset;
+  density: CvDensity;
+  headerAlign: CvHeaderAlign;
+  sectionOrder: CvSectionKey[];
+  hiddenSections: CvSectionKey[];
+}
+
 export type DiagnosticStatus = 'pass' | 'warn' | 'fail';
 
 export interface XRayCheck {
@@ -58,6 +80,7 @@ export interface CvDraft {
   updatedAt: string;
   lang: UiLang;
   templateId: CvTemplateId;
+  style?: CvStyleConfig;
   fullName: string;
   headline: string;
   email: string;
@@ -70,6 +93,28 @@ export interface CvDraft {
   experiences: CvExperience[];
   education: CvEducation[];
   certifications: string[];
+}
+
+export interface DraftAuditCheck {
+  id: string;
+  status: DiagnosticStatus;
+  titleAr: string;
+  titleEn: string;
+  detailAr: string;
+  detailEn: string;
+  fixTab?: 'info' | 'exp' | 'edu' | 'design';
+}
+
+export interface DraftVerificationReport {
+  score: number;
+  atsScore: number;
+  grade: 'A+' | 'A' | 'B' | 'NEEDS_WORK';
+  readyToExport: boolean;
+  wordCount: number;
+  blockerCount: number;
+  warningCount: number;
+  checks: DraftAuditCheck[];
+  rawAtsText: string;
 }
 
 export type LicenseTier = 'FREE' | 'PRO' | 'COACH';

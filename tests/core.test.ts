@@ -1,8 +1,19 @@
 import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { toBase64Url, verifyLicenseToken } from '../src/lib/cryptoLicense';
-import { compileWebResumeHtml } from '../src/lib/cvHtmlExport';
-import { createDefaultCvDraft } from '../src/lib/cvStorage';
+import {
+  compileMarkdownResume,
+  compilePlainTextResume,
+  compileWebResumeHtml,
+  compileWordDocHtml,
+} from '../src/lib/cvHtmlExport';
+import { createBlankCvDraft, createDefaultCvDraft } from '../src/lib/cvStorage';
+import {
+  detectCareerTrack,
+  getBulletStrengthHint,
+  getSuggestedSkillsForDraft,
+} from '../src/lib/cvSuggestions';
+import { evaluateCvDraftForExport } from '../src/lib/cvVerification';
 import { matchResumeToJob } from '../src/lib/keywordMatcher';
 import {
   analyzeExtractedResume,
@@ -171,16 +182,71 @@ describe('ECDSA P-256 License Verification (SS1)', () => {
   });
 });
 
-describe('Web Resume Export XSS Hardening', () => {
-  it('escapes HTML tags and strips unsafe javascript: links', () => {
+describe('Web & Word Resume Export Customization & XSS Hardening', () => {
+  it('escapes HTML tags, strips unsafe links, and honors custom color/order across HTML & Word exports', () => {
     const draft = createDefaultCvDraft('en');
     draft.fullName = '<script>alert(1)</script>Omar';
     draft.linkedinOrPortfolio = 'javascript:alert(1)';
+    draft.style = {
+      accentColor: '#047857',
+      fontPreset: 'editorial',
+      density: 'compact',
+      headerAlign: 'center',
+      sectionOrder: ['skills', 'experience', 'education', 'summary', 'certifications', 'languages'],
+      hiddenSections: ['languages'],
+    };
     expect(sanitizeExternalUrl('javascript:alert(1)')).toBe('');
 
     const html = compileWebResumeHtml(draft, true);
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).not.toContain('javascript:alert(1)');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;Omar');
+    expect(html).toContain('--accent: #047857');
+    expect(html).not.toContain('>Languages<');
+
+    const doc = compileWordDocHtml(draft, true);
+    expect(doc).not.toContain('<script>alert(1)</script>');
+    expect(doc).toContain('#047857');
+
+    const md = compileMarkdownResume(draft);
+    expect(md).toContain('# <script>alert(1)</script>Omar');
+    expect(md).not.toContain('## Languages');
+
+    const txt = compilePlainTextResume(draft);
+    expect(txt).toContain('CORE SKILLS');
+  });
+});
+
+describe('From-Scratch Builder, Career Suggestions & Pre-Export Verification', () => {
+  it('flags blank resumes as needing fixes and scores complete drafts high', () => {
+    const blank = createBlankCvDraft('ar');
+    expect(blank.fullName).toBe('');
+    const blankReport = evaluateCvDraftForExport(blank);
+    expect(blankReport.readyToExport).toBe(false);
+    expect(blankReport.blockerCount).toBeGreaterThanOrEqual(4);
+    expect(blankReport.grade).toBe('NEEDS_WORK');
+
+    const complete = createDefaultCvDraft('en');
+    const goodReport = evaluateCvDraftForExport(complete);
+    expect(goodReport.readyToExport).toBe(true);
+    expect(goodReport.blockerCount).toBe(0);
+    expect(goodReport.score).toBeGreaterThanOrEqual(85);
+    expect(['A', 'A+']).toContain(goodReport.grade);
+  });
+
+  it('detects career track suggestions and filters duplicate skills', () => {
+    const nursingDraft = createBlankCvDraft('en');
+    nursingDraft.headline = 'Registered Nurse & Clinical Quality Specialist';
+    nursingDraft.skills = ['Patient Intake & Triage'];
+
+    const track = detectCareerTrack(nursingDraft);
+    expect(track).toBe('healthcare');
+
+    const suggested = getSuggestedSkillsForDraft(nursingDraft, track, 'en');
+    expect(suggested.length).toBeGreaterThanOrEqual(4);
+    expect(suggested).not.toContain('Patient Intake & Triage');
+
+    expect(getBulletStrengthHint('Helped customers daily at desk.', 'en')).not.toBeNull();
+    expect(getBulletStrengthHint('Assisted 50+ patients daily with 98% satisfaction.', 'en')).toBeNull();
   });
 });

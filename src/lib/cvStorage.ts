@@ -1,4 +1,10 @@
-import type { CvDraft, CvTemplateId, UiLang } from '../types/cv';
+import type {
+  CvDraft,
+  CvSectionKey,
+  CvStyleConfig,
+  CvTemplateId,
+  UiLang,
+} from '../types/cv';
 
 export interface CvTemplateSpec {
   id: CvTemplateId;
@@ -8,7 +14,26 @@ export interface CvTemplateSpec {
   descAr: string;
   descEn: string;
   accentHex: string;
+  defaultAlign: 'start' | 'center';
 }
+
+export const DEFAULT_SECTION_ORDER: CvSectionKey[] = [
+  'summary',
+  'experience',
+  'skills',
+  'education',
+  'certifications',
+  'languages',
+];
+
+export const CV_ACCENT_PALETTES: Array<{ id: string; hex: string; nameAr: string; nameEn: string }> = [
+  { id: 'slate', hex: '#0F172A', nameAr: 'حبر داكن', nameEn: 'Ink Slate' },
+  { id: 'cobalt', hex: '#1D4ED8', nameAr: 'كحلي رسمي', nameEn: 'Cobalt Navy' },
+  { id: 'emerald', hex: '#047857', nameAr: 'زمردي هادئ', nameEn: 'Emerald Pine' },
+  { id: 'teal', hex: '#0F766E', nameAr: 'أزرق مخضر', nameEn: 'Deep Teal' },
+  { id: 'burgundy', hex: '#881337', nameAr: 'عنابي تنفيذي', nameEn: 'Burgundy' },
+  { id: 'graphite', hex: '#334155', nameAr: 'رمادي صخري', nameEn: 'Graphite' },
+];
 
 export const CV_TEMPLATES: Record<CvTemplateId, CvTemplateSpec> = {
   swiss: {
@@ -16,47 +41,132 @@ export const CV_TEMPLATES: Record<CvTemplateId, CvTemplateSpec> = {
     isPro: false,
     nameAr: 'السويسري الكلاسيكي (ATS قياسي)',
     nameEn: 'Swiss Classic (Standard ATS)',
-    descAr: 'عمود واحد نظيف معتمد في كبرى الشركات والبنوك',
-    descEn: 'Single-column Harvard/McKinsey clean structure',
+    descAr: 'عمود واحد نظيف بخطوط سفلية واضحة معتمد في كبرى الشركات والبنوك',
+    descEn: 'Single-column Harvard/McKinsey structure with crisp section rules',
     accentHex: '#0F172A',
+    defaultAlign: 'start',
   },
   nordic: {
     id: 'nordic',
     isPro: false,
     nameAr: 'النورديك الهادئ',
     nameEn: 'Nordic Minimal',
-    descAr: 'تباعد مريح للعين وتدرج رمادي أنيق',
-    descEn: 'Airy slate typography with generous whitespace',
+    descAr: 'علامة عمودية جانبية للعناوين وتباعد مريح للعين',
+    descEn: 'Accent bar markers beside section headings with generous whitespace',
     accentHex: '#334155',
+    defaultAlign: 'start',
   },
   executive: {
     id: 'executive',
     isPro: true,
-    nameAr: 'التنفيذي الكحلي (Pro)',
-    nameEn: 'Executive Cobalt (Pro)',
-    descAr: 'خط علوي رفيع باللون الكحلي ولمسات إحصائية',
-    descEn: 'Refined cobalt rule with structured impact metrics',
+    nameAr: 'التنفيذي الرسمي المتمركز (Pro)',
+    nameEn: 'Executive Centered (Pro)',
+    descAr: 'ترويسة متمركزة وخطوط فاصلة رسمية تناسب المناصب القيادية والطبية',
+    descEn: 'Centered executive header with clean horizontal rules and crisp dividers',
     accentHex: '#1D4ED8',
+    defaultAlign: 'center',
   },
   bilingual: {
     id: 'bilingual',
     isPro: true,
-    nameAr: 'التحريري المزدوج (Pro)',
-    nameEn: 'Editorial Serif-Tone (Pro)',
-    descAr: 'مضبوط خصيصاً للجمع بين المصطلحات العربية والإنجليزية',
-    descEn: 'Engineered for seamless RTL/LTR bilingual resumes',
-    accentHex: '#1E293B',
+    nameAr: 'التحريري بشارة لونية (Pro)',
+    nameEn: 'Editorial Ribbon (Pro)',
+    descAr: 'شريط ترويسة لوني هادئ ووسوم مهارات أنيقة للعربية والإنجليزية',
+    descEn: 'Soft tinted header banner and pill tags engineered for RTL/LTR resumes',
+    accentHex: '#0F766E',
+    defaultAlign: 'start',
   },
   techmono: {
     id: 'techmono',
     isPro: true,
     nameAr: 'التقني الهندسي (Pro)',
     nameEn: 'Tech & Engineering (Pro)',
-    descAr: 'ترويسة تقنية منظمة للمبرمجين ومديري المنتجات',
-    descEn: 'Monospace metadata headers for engineers & PMs',
+    descAr: 'إطار جانبي محدد وتنسيق رقمي منظم للمبرمجين ومديري المنتجات',
+    descEn: 'Accent side rail with monospace tabular dates for engineers & PMs',
     accentHex: '#0369A1',
+    defaultAlign: 'start',
   },
 };
+
+export function createDefaultCvStyle(templateId: CvTemplateId = 'swiss'): CvStyleConfig {
+  const tpl = CV_TEMPLATES[templateId] ?? CV_TEMPLATES.swiss;
+  return {
+    accentColor: tpl.accentHex,
+    fontPreset: templateId === 'techmono' ? 'mono' : templateId === 'executive' ? 'editorial' : 'sans',
+    density: 'standard',
+    headerAlign: tpl.defaultAlign,
+    sectionOrder: [...DEFAULT_SECTION_ORDER],
+    hiddenSections: [],
+  };
+}
+
+export function resolveCvStyle(draft: CvDraft, effectiveTemplateId?: CvTemplateId): CvStyleConfig {
+  const tplId = effectiveTemplateId ?? draft.templateId;
+  const defaults = createDefaultCvStyle(tplId);
+  const saved = draft.style;
+  if (!saved) return defaults;
+
+  const validOrder = Array.isArray(saved.sectionOrder)
+    ? DEFAULT_SECTION_ORDER.filter((k) => saved.sectionOrder.includes(k)).length ===
+      DEFAULT_SECTION_ORDER.length
+      ? saved.sectionOrder
+      : [
+          ...saved.sectionOrder.filter((k) => DEFAULT_SECTION_ORDER.includes(k)),
+          ...DEFAULT_SECTION_ORDER.filter((k) => !saved.sectionOrder.includes(k)),
+        ]
+    : defaults.sectionOrder;
+
+  return {
+    accentColor: /^#[0-9a-fA-F]{6}$/.test(saved.accentColor || '')
+      ? saved.accentColor
+      : defaults.accentColor,
+    fontPreset: saved.fontPreset ?? defaults.fontPreset,
+    density: saved.density ?? defaults.density,
+    headerAlign: saved.headerAlign ?? defaults.headerAlign,
+    sectionOrder: validOrder,
+    hiddenSections: Array.isArray(saved.hiddenSections)
+      ? saved.hiddenSections.filter((k) => DEFAULT_SECTION_ORDER.includes(k))
+      : [],
+  };
+}
+
+export function createBlankCvDraft(lang: UiLang = 'ar', id = `cv_${Date.now().toString(36)}`): CvDraft {
+  return {
+    id,
+    updatedAt: new Date().toISOString(),
+    lang,
+    templateId: 'swiss',
+    style: createDefaultCvStyle('swiss'),
+    fullName: '',
+    headline: '',
+    email: '',
+    phone: '',
+    location: '',
+    linkedinOrPortfolio: '',
+    summary: '',
+    skills: [],
+    languages: lang === 'ar' ? ['العربية (اللغة الأم)', 'الإنجليزية'] : ['English (Fluent)'],
+    experiences: [
+      {
+        id: `exp_${Date.now().toString(36)}`,
+        role: '',
+        company: '',
+        location: '',
+        period: '',
+        bullets: [''],
+      },
+    ],
+    education: [
+      {
+        id: `edu_${Date.now().toString(36)}`,
+        degree: '',
+        institution: '',
+        year: '',
+      },
+    ],
+    certifications: [],
+  };
+}
 
 export function createDefaultCvDraft(lang: UiLang = 'ar', id = 'cv_default'): CvDraft {
   if (lang === 'en') {
@@ -178,17 +288,46 @@ export function createDefaultCvDraft(lang: UiLang = 'ar', id = 'cv_default'): Cv
 const CVS_KEY = 'ss_cv_drafts_v1';
 const ACTIVE_CV_KEY = 'ss_active_cv_id_v1';
 
+export function normalizeCvDraft(raw: Partial<CvDraft>, idFallback = `cv_${Date.now().toString(36)}`): CvDraft {
+  const tplId: CvTemplateId =
+    raw.templateId && raw.templateId in CV_TEMPLATES ? raw.templateId : 'swiss';
+  const base: CvDraft = {
+    id: raw.id || idFallback,
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+    lang: raw.lang === 'en' ? 'en' : 'ar',
+    templateId: tplId,
+    fullName: typeof raw.fullName === 'string' ? raw.fullName : '',
+    headline: typeof raw.headline === 'string' ? raw.headline : '',
+    email: typeof raw.email === 'string' ? raw.email : '',
+    phone: typeof raw.phone === 'string' ? raw.phone : '',
+    location: typeof raw.location === 'string' ? raw.location : '',
+    linkedinOrPortfolio: typeof raw.linkedinOrPortfolio === 'string' ? raw.linkedinOrPortfolio : '',
+    summary: typeof raw.summary === 'string' ? raw.summary : '',
+    skills: Array.isArray(raw.skills) ? raw.skills.filter((s) => typeof s === 'string') : [],
+    languages: Array.isArray(raw.languages) ? raw.languages.filter((s) => typeof s === 'string') : [],
+    experiences: Array.isArray(raw.experiences) ? raw.experiences : [],
+    education: Array.isArray(raw.education) ? raw.education : [],
+    certifications: Array.isArray(raw.certifications)
+      ? raw.certifications.filter((s) => typeof s === 'string')
+      : [],
+    style: raw.style,
+  };
+  return { ...base, style: resolveCvStyle(base) };
+}
+
 export function loadCvDrafts(): CvDraft[] {
   try {
     const raw = localStorage.getItem(CVS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as CvDraft[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((d) => normalizeCvDraft(d));
+      }
     }
   } catch {
     // fallback
   }
-  const initial = [createDefaultCvDraft('ar', 'cv_ar_1')];
+  const initial = [normalizeCvDraft(createDefaultCvDraft('ar', 'cv_ar_1'))];
   saveCvDrafts(initial);
   return initial;
 }

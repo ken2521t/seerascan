@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-scheme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <script>
+      try {
+        var s = localStorage.getItem('ss_color_scheme');
+        if (s === 'dark' || s === 'light') {
+          document.documentElement.setAttribute('data-scheme', s);
+          document.querySelector('meta[name="color-scheme"]').content = s;
+        } else if (s === 'system') {
+          document.documentElement.setAttribute('data-scheme', 'system');
+          document.querySelector('meta[name="color-scheme"]').content = 'light dark';
+        }
+      } catch (e) {}
+    </script>
+    <title>SeeraScan | سيرة سكان — فحص السيرة الذاتية ATS بالأشعة السينية ومنشئ CV احترافي</title>
+    <meta
+      name="description"
+      content="اكتشف كيف يقرأ روبوت التوظيف (ATS) ملف سيرتك الذاتية PDF خلال ثوانٍ داخل متصفحك بدون رفع لأي سيرفر، مع أداة مطابقة الوظائف وبناء سيرة تنفيذية نظيفة."
+    />
+    <meta property="og:title" content="SeeraScan | ATS PDF X-Ray & Executive CV Studio" />
+    <meta
+      property="og:description"
+      content="Inspect what hiring bots actually extract from your PDF resume — 100% browser-side privacy, bilingual RTL/LTR CV builder, and job keyword matcher."
+    />
+    <meta property="og:type" content="website" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230F172A'/%3E%3Crect x='18' y='14' width='28' height='36' rx='4' fill='none' stroke='%23FFFFFF' stroke-width='3'/%3E%3Cpath d='M24 24h16M24 32h16M24 40h10' stroke='%233B82F6' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -25,21 +25,36 @@ const LINK_RE = /(?:https?:\/\/)?(?:www\.)?(?:linkedin\.com\/in\/|github\.com\/)
 const SECTION_GROUPS = [
   {
     key: 'experience',
-    re: /\b(experience|employment|work history|career|الخبرات|الخبرة العملية|التاريخ الوظيفي)\b/i,
+    re: /\b((?:work|professional|operational|relevant|clinical)?\s*(?:experience|employment|work history|career|practicum)|الخبرات|الخبرة العملية|التاريخ الوظيفي)\b/i,
   },
   {
     key: 'education',
-    re: /\b(education|academic|degree|university|التعليم|المؤهل|الشهادات العلمية|الدراسة)\b/i,
+    re: /\b(education|academic|qualifications?|degree|university|التعليم|المؤهل|الشهادات العلمية|الدراسة)\b/i,
   },
   {
     key: 'skills',
-    re: /\b(skills|competencies|technologies|tools|المهارات|الكفاءات|التقنيات)\b/i,
+    re: /\b((?:core|key|technical)?\s*(?:skills|competencies)|technologies|tools|المهارات|الكفاءات|التقنيات)\b/i,
   },
   {
     key: 'summary',
-    re: /\b(summary|profile|objective|about me|الملخص|نبذة|الهدف الوظيفي)\b/i,
+    re: /\b((?:professional|executive|career)?\s*(?:summary|profile|objective)|about me|الملخص|نبذة|الهدف الوظيفي)\b/i,
   },
 ];
+
+const TRAILING_DATE_RE =
+  /^(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+)?\d{4}(?:\s*[–\-—/]\s*(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+)?(?:\d{4}|Present|Current|Now|الآن|حتى\s+الآن))?$/i;
+
+export class PdfScanError extends Error {
+  readonly code: 'PASSWORD_REQUIRED' | 'NETWORK_ENGINE' | 'INVALID_PDF' | 'UNKNOWN';
+  constructor(
+    code: 'PASSWORD_REQUIRED' | 'NETWORK_ENGINE' | 'INVALID_PDF' | 'UNKNOWN',
+    message: string
+  ) {
+    super(message);
+    this.name = 'PdfScanError';
+    this.code = code;
+  }
+}
 
 /**
  * Pure deterministic ATS scoring & diagnostic engine.
@@ -193,7 +208,10 @@ export function analyzeExtractedResume(input: RawPdfExtraction): XRayReport {
   });
 
   // 6. Quantified Metrics & Impact (10 pts)
-  const metricHits = cleanText.match(/\b\d+(?:\.\d+)?%|\$\d[\d,]*|\b\d{2,}\+?\s*(?:users|clients|projects|عميل|مشروع|مستخدم|موظف|ريال|دولار)/gi)?.length ?? 0;
+  const metricHits =
+    cleanText.match(
+      /\b\d+(?:\.\d+)?%|\$\d[\d,]*|\b\d{1,4}\+(?=\s|$|[.,])|\b\d{2,}\+?\s*(?:users|clients|customers|patients|visitors|shifts|projects|orders|hours|years|months|teams|members|tickets|calls|عميل|عملاء|مشروع|مستخدم|موظف|مريض|زائر|نوبة|ساعة|سنة|سنوات|ريال|دولار)/gi
+    )?.length ?? 0;
   const metricPts = metricHits >= 3 ? 10 : metricHits >= 1 ? 6 : 0;
   checks.push({
     id: 'impact_metrics',
@@ -255,70 +273,204 @@ export function analyzeExtractedResume(input: RawPdfExtraction): XRayReport {
   };
 }
 
+type PdfJsModule = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
+
+let cachedPdfJsPromise: Promise<PdfJsModule> | null = null;
+let cachedWorkerUrlPromise: Promise<string | null> | null = null;
+
+async function getPdfJs(): Promise<PdfJsModule> {
+  if (!cachedPdfJsPromise) {
+    cachedPdfJsPromise = import('pdfjs-dist/legacy/build/pdf.mjs').catch((err) => {
+      cachedPdfJsPromise = null;
+      throw err;
+    });
+  }
+  return cachedPdfJsPromise;
+}
+
+async function getWorkerUrl(): Promise<string | null> {
+  if (typeof Worker === 'undefined') return null;
+  if (!cachedWorkerUrlPromise) {
+    cachedWorkerUrlPromise = import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&url')
+      .then((m) => m.default)
+      .catch(() => {
+        cachedWorkerUrlPromise = null;
+        return null;
+      });
+  }
+  return cachedWorkerUrlPromise;
+}
+
 /**
- * Scans a user-selected PDF strictly inside the browser using pdfjs-dist,
- * rendering Page 1 preview and inspecting text layer coordinates.
+ * Quietly preloads the legacy PDF engine and compiled JS worker after first paint
+ * so later scans do not fail or stall on transient network/preview hiccups.
+ */
+export function warmupPdfEngine(): void {
+  void getPdfJs().catch(() => {});
+  if (typeof Worker !== 'undefined') {
+    void getWorkerUrl().catch(() => {});
+  }
+}
+
+function classifyPdfError(err: unknown): PdfScanError {
+  if (err instanceof PdfScanError) return err;
+  const msg = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+  const name = err instanceof Error ? err.name : '';
+  if (name === 'PasswordException' || /password/i.test(msg)) {
+    return new PdfScanError('PASSWORD_REQUIRED', msg);
+  }
+  if (/failed to fetch|dynamically imported module|loading chunk|networkerror/i.test(msg)) {
+    return new PdfScanError('NETWORK_ENGINE', msg);
+  }
+  if (/invalid pdf|missing pdf|unexpectedresponse|formaterror/i.test(name + ' ' + msg)) {
+    return new PdfScanError('INVALID_PDF', msg);
+  }
+  return new PdfScanError('UNKNOWN', msg);
+}
+
+async function openPdfDocument(pdfjsLib: PdfJsModule, bytes: Uint8Array) {
+  const workerUrl = await getWorkerUrl();
+  if (pdfjsLib.GlobalWorkerOptions && workerUrl) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+  }
+
+  const primaryTask = pdfjsLib.getDocument({
+    data: bytes.slice(),
+    useSystemFonts: true,
+    stopAtErrors: false,
+    verbosity: 0,
+  });
+
+  try {
+    const pdf = await primaryTask.promise;
+    return { loadingTask: primaryTask, pdf };
+  } catch (primaryErr) {
+    void primaryTask.destroy().catch(() => {});
+    const classified = classifyPdfError(primaryErr);
+    if (classified.code === 'PASSWORD_REQUIRED' || classified.code === 'INVALID_PDF') {
+      throw classified;
+    }
+
+    // Fallback to in-thread PDF.js worker if isolated Web Worker fails (e.g. CSP or MIME restrictions)
+    const workerNs = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs').catch((err) => {
+      throw classifyPdfError(err);
+    });
+    (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = workerNs;
+
+    const fallbackTask = pdfjsLib.getDocument({
+      data: bytes.slice(),
+      useSystemFonts: true,
+      stopAtErrors: false,
+      verbosity: 0,
+    });
+    try {
+      const pdf = await fallbackTask.promise;
+      return { loadingTask: fallbackTask, pdf };
+    } catch (fallbackErr) {
+      void fallbackTask.destroy().catch(() => {});
+      throw classifyPdfError(fallbackErr);
+    }
+  }
+}
+
+/**
+ * Scans a user-selected PDF strictly inside the browser using polyfilled legacy pdfjs-dist,
+ * rendering Page 1 preview safely and inspecting text layer coordinates.
  */
 export async function scanPdfFile(file: File): Promise<XRayReport> {
-  const [pdfjsLib, workerMod] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]);
-  if (pdfjsLib.GlobalWorkerOptions) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
+  if (file.size === 0) {
+    throw new PdfScanError('INVALID_PDF', 'Empty 0-byte PDF file.');
   }
+
+  let pdfjsLib: PdfJsModule;
+  try {
+    pdfjsLib = await getPdfJs();
+  } catch (err) {
+    throw classifyPdfError(err);
+  }
+
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const loadingTask = pdfjsLib.getDocument({ data: bytes });
-  const pdf = await loadingTask.promise;
+  const { loadingTask, pdf } = await openPdfDocument(pdfjsLib, bytes);
 
   let previewDataUrl: string | undefined;
   const pageTexts: string[] = [];
   let totalItems = 0;
   let horizontalJumps = 0;
 
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const page = await pdf.getPage(p);
-    if (p === 1 && typeof document !== 'undefined') {
-      const viewport = page.getViewport({ scale: 1.35 });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-        previewDataUrl = canvas.toDataURL('image/png');
+  try {
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      if (p === 1 && typeof document !== 'undefined') {
+        try {
+          const viewport = page.getViewport({ scale: 1.35 });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(viewport.width);
+          canvas.height = Math.round(viewport.height);
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+            previewDataUrl = canvas.toDataURL('image/png');
+          }
+        } catch {
+          // Never fail text-layer extraction if Page 1 visual rasterization hits a custom shading/font quirk
+        }
       }
+
+      const textContent = await page.getTextContent();
+      const lines: string[] = [];
+      let currentLine = '';
+      let prevY: number | null = null;
+      let prevX: number | null = null;
+
+      for (const rawItem of textContent.items) {
+        if (!('str' in rawItem)) continue;
+        const str = rawItem.str;
+        const trimmed = str.trim();
+        const hasEol = 'hasEOL' in rawItem && Boolean(rawItem.hasEOL);
+        if (!trimmed) {
+          if (hasEol && currentLine.trim()) {
+            lines.push(currentLine.trim());
+            currentLine = '';
+            prevY = null;
+            prevX = null;
+          }
+          continue;
+        }
+        const x = rawItem.transform[4];
+        const y = rawItem.transform[5];
+        totalItems += 1;
+
+        const sameLine = prevY !== null && Math.abs(y - prevY) < 3;
+        if (sameLine && prevX !== null) {
+          const dx = x - prevX;
+          const isBackwardJump = dx < -190;
+          const isNonDateForwardSplit = dx > 190 && !TRAILING_DATE_RE.test(trimmed);
+          if (isBackwardJump || isNonDateForwardSplit) {
+            horizontalJumps += 1;
+          }
+        }
+
+        if (prevY !== null && Math.abs(y - prevY) > 3.5) {
+          if (currentLine.trim()) lines.push(currentLine.trim());
+          currentLine = str;
+        } else {
+          currentLine += (currentLine ? ' ' : '') + str;
+        }
+        if (hasEol) {
+          if (currentLine.trim()) lines.push(currentLine.trim());
+          currentLine = '';
+          prevY = null;
+          prevX = null;
+        } else {
+          prevY = y;
+          prevX = x;
+        }
+      }
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      pageTexts.push(lines.join('\n'));
     }
-
-    const textContent = await page.getTextContent();
-    const lines: string[] = [];
-    let currentLine = '';
-    let prevY: number | null = null;
-    let prevX: number | null = null;
-
-    for (const rawItem of textContent.items) {
-      if (!('str' in rawItem)) continue;
-      const str = rawItem.str;
-      if (!str.trim()) continue;
-      const x = rawItem.transform[4];
-      const y = rawItem.transform[5];
-      totalItems += 1;
-
-      if (prevY !== null && Math.abs(y - prevY) < 3 && prevX !== null && Math.abs(x - prevX) > 190) {
-        horizontalJumps += 1;
-      }
-
-      if (prevY !== null && Math.abs(y - prevY) > 6) {
-        if (currentLine.trim()) lines.push(currentLine.trim());
-        currentLine = str;
-      } else {
-        currentLine += (currentLine ? ' ' : '') + str;
-      }
-      prevY = y;
-      prevX = x;
-    }
-    if (currentLine.trim()) lines.push(currentLine.trim());
-    pageTexts.push(lines.join('\n'));
+  } finally {
+    void loadingTask.destroy().catch(() => {});
   }
 
   return analyzeExtractedResume({
@@ -343,6 +495,7 @@ function drawSpecimenCanvas(kind: 'broken' | 'clean', lang: UiLang): string | un
   ctx.fillRect(0, 0, 560, 760);
 
   if (kind === 'broken') {
+    // Visual representation of a heavily styled 2-column Canva PDF with graphics
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, 185, 760);
     ctx.fillStyle = '#334155';
@@ -462,10 +615,34 @@ export function parseResumeTextToDraft(
   const firstNonEmail = cleanedLines.find((l) => !EMAIL_RE.test(l) && l.length <= 60);
   const fullName = firstNonEmail || (detectedLang === 'ar' ? 'الاسم الكامل' : 'Full Name');
 
-  const summaryIdx = cleanedLines.findIndex((l) => /^(summary|profile|الملخص|نبذة)$/i.test(l));
-  const expIdx = cleanedLines.findIndex((l) => /^(experience|employment|الخبرات|الخبرة العملية)$/i.test(l));
-  const eduIdx = cleanedLines.findIndex((l) => /^(education|التعليم|المؤهل)$/i.test(l));
-  const skillsIdx = cleanedLines.findIndex((l) => /^(skills|المهارات)$/i.test(l));
+  const summaryIdx = cleanedLines.findIndex(
+    (l) =>
+      l.length <= 50 &&
+      /^(?:(?:professional|executive|career)\s+)?(?:summary|profile|objective|about me)|^(?:الملخص(?:\s+المهني)?|نبذة(?:\s+عن)?)/i.test(
+        l
+      )
+  );
+  const expIdx = cleanedLines.findIndex(
+    (l) =>
+      l.length <= 55 &&
+      /^(?:(?:work|professional|operational|relevant|clinical)(?:\s*&\s*(?:work|professional|operational))?\s+)?(?:experience|employment|work history)|^(?:الخبرات(?:\s+العملية)?|الخبرة\s+العملية|التاريخ\s+الوظيفي)/i.test(
+        l
+      )
+  );
+  const eduIdx = cleanedLines.findIndex(
+    (l) =>
+      l.length <= 50 &&
+      /^(?:academic\s+)?(?:education|qualifications?)(?:\s*&\s*(?:training|certifications?))?|^(?:التعليم(?:\s+والمؤهلات)?|المؤهل(?:ات)?(?:\s+العلمية)?)/i.test(
+        l
+      )
+  );
+  const skillsIdx = cleanedLines.findIndex(
+    (l) =>
+      l.length <= 50 &&
+      /^(?:(?:core|key|technical)\s+)?(?:skills|competencies)(?:\s*&\s*(?:competencies|tools|technologies))?|^(?:المهارات(?:\s+والكفاءات)?|الكفاءات)/i.test(
+        l
+      )
+  );
 
   const nextSectionAfter = (start: number) => {
     const indices = [summaryIdx, expIdx, eduIdx, skillsIdx].filter((i) => i > start);
@@ -487,10 +664,10 @@ export function parseResumeTextToDraft(
   if (skillsIdx >= 0) {
     const skillChunk = cleanedLines.slice(skillsIdx + 1, nextSectionAfter(skillsIdx)).join(', ');
     const parsedSkills = skillChunk
-      .split(/[,،•|]+/)
-      .map((s) => s.trim())
+      .split(/[,،•·|]+|\s+[-–]\s+/)
+      .map((s) => s.replace(/^[^:]{2,28}:\s*/, '').trim())
       .filter((s) => s.length >= 2 && s.length <= 45);
-    if (parsedSkills.length > 0) skills = parsedSkills.slice(0, 14);
+    if (parsedSkills.length > 0) skills = [...new Set(parsedSkills)].slice(0, 14);
   }
 
   let experiences: CvDraft['experiences'] = [];

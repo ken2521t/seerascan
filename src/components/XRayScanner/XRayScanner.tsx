@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { tBi } from '../../lib/i18n';
 import {
+  PdfScanError,
   runBrokenCanvaDemo,
   runCleanAtsDemo,
   scanPdfFile,
+  warmupPdfEngine,
 } from '../../lib/pdfXray';
 import type { UiLang, XRayReport } from '../../types/cv';
 import { ProgressRing } from '../ProgressRing';
@@ -39,6 +41,11 @@ export function XRayScanner({
   const [scanning, setScanning] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    const t = window.setTimeout(() => warmupPdfEngine(), 250);
+    return () => window.clearTimeout(t);
+  }, []);
+
   async function processFile(file: File) {
     if (
       file.type !== 'application/pdf' &&
@@ -54,14 +61,34 @@ export function XRayScanner({
     try {
       const result = await scanPdfFile(file);
       onReportReady(result);
-    } catch {
-      setErrorMsg(
-        tBi(
-          lang,
-          'تعذر قراءة ملف PDF (قد يكون محمياً بكلمة مرور أو تالفاً).',
-          'Could not parse this PDF file (it may be password-protected or corrupted).'
-        )
-      );
+    } catch (err) {
+      console.error('SeeraScan PDF parse error:', err);
+      if (err instanceof PdfScanError && err.code === 'PASSWORD_REQUIRED') {
+        setErrorMsg(
+          tBi(
+            lang,
+            'هذا الملف محمي بكلمة مرور — يرجى فك قفله أو تجربة نسخة غير محمية.',
+            'This PDF is password-protected. Please unlock it first.'
+          )
+        );
+      } else if (err instanceof PdfScanError && err.code === 'NETWORK_ENGINE') {
+        setErrorMsg(
+          tBi(
+            lang,
+            'تعذر تحميل محرك فحص الـ PDF من الخادم (تأكد من الاتصال أو أن خادم المعاينة يعمل ثم أعد تحديث الصفحة).',
+            'Could not load the PDF parser engine from the server (check connection or refresh the page).'
+          )
+        );
+      } else {
+        const detail = err instanceof Error && err.message ? ` (${err.message.slice(0, 90)})` : '';
+        setErrorMsg(
+          tBi(
+            lang,
+            `تعذر تحليل هذا الملف${detail}`,
+            `Could not parse this PDF file${detail}`
+          )
+        );
+      }
     } finally {
       setScanning(false);
     }
@@ -156,6 +183,7 @@ export function XRayScanner({
                 hidden
                 onChange={(e) => {
                   const f = e.target.files?.[0];
+                  e.target.value = '';
                   if (f) void processFile(f);
                 }}
               />

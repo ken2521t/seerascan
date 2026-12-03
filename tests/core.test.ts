@@ -7,6 +7,8 @@ import { matchResumeToJob } from '../src/lib/keywordMatcher';
 import {
   analyzeExtractedResume,
   parseResumeTextToDraft,
+  PdfScanError,
+  scanPdfFile,
 } from '../src/lib/pdfXray';
 import { sanitizeExternalUrl } from '../src/lib/sanitize';
 
@@ -52,6 +54,75 @@ describe('ATS PDF X-Ray Deterministic Analyzer', () => {
     const parsed = parseResumeTextToDraft(report, 'en');
     expect(parsed.fullName).toBe('Omar Al-Mansoor');
     expect(parsed.email).toBe('omar@example.com');
+  });
+
+  it('recognizes extended executive headings, 40+ metrics, and scans real binary PDFs', async () => {
+    const cvLines = [
+      'MAHMOUD OSAMA SHEHADEH',
+      'Sales, Customer Service & Operations Professional',
+      'Amman, Jordan | Phone: 0789231061 | Email: shehadehm338@gmail.com',
+      'PROFESSIONAL SUMMARY',
+      'Adaptable professional with practical experience spanning customer service and industrial quality.',
+      'PROFESSIONAL & OPERATIONAL EXPERIENCE',
+      'Quality Assurance & Shift Operations Practicum — Specialty Hospitals | 2022 – 2026',
+      '• Completed 40+ intensive rotating shifts for hundreds of patients and increased safety compliance by 30%.',
+      'CORE SKILLS & COMPETENCIES',
+      'Client Communication • Quality Control • SOPs • Flutter • Data Entry',
+      'EDUCATION',
+      'Bachelor of Science in Nursing — Isra University, Amman | 2023 – 2026',
+    ];
+
+    let stream = 'BT\n/F1 11 Tf\n50 760 Td\n15 TL\n';
+    for (let i = 0; i < cvLines.length; i++) {
+      const esc = cvLines[i]
+        .replace(/[^\x20-\x7E]/g, '-')
+        .replace(/\\/g, '\\\\')
+        .replace(/\(/g, '\\(')
+        .replace(/\)/g, '\\)');
+      stream += `${i === 0 ? '' : 'T* '}(${esc}) Tj\n`;
+    }
+    stream += 'ET\n';
+
+    const objs = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+      `4 0 obj\n<< /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}endstream\nendobj\n`,
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    ];
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (const o of objs) {
+      offsets.push(Buffer.byteLength(pdf, 'utf8'));
+      pdf += o;
+    }
+    const xrefPos = Buffer.byteLength(pdf, 'utf8');
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objs.length; i++) {
+      pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+
+    const bytes = Uint8Array.from(Buffer.from(pdf, 'binary'));
+    const file = {
+      name: 'mahmoud-real-test.pdf',
+      type: 'application/pdf',
+      size: bytes.byteLength,
+      arrayBuffer: async () => bytes.buffer.slice(0),
+    } as unknown as File;
+
+    const report = await scanPdfFile(file);
+    expect(report.detectedEmail).toBe('shehadehm338@gmail.com');
+    expect(report.checks.find((c) => c.id === 'standard_sections')?.points).toBe(15);
+    expect(report.checks.find((c) => c.id === 'impact_metrics')?.points).toBeGreaterThanOrEqual(6);
+
+    const parsed = parseResumeTextToDraft(report, 'en');
+    expect(parsed.fullName).toBe('MAHMOUD OSAMA SHEHADEH');
+    expect(parsed.skills?.length).toBeGreaterThanOrEqual(4);
+
+    await expect(
+      scanPdfFile({ name: 'bad.pdf', type: 'application/pdf', size: 0, arrayBuffer: async () => new ArrayBuffer(0) } as File)
+    ).rejects.toBeInstanceOf(PdfScanError);
   });
 });
 

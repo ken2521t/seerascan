@@ -22,7 +22,7 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const PHONE_RE = /(?:\+?\d[\d\s\-()]{7,16}\d)/;
 const LINK_RE = /(?:https?:\/\/)?(?:www\.)?(?:linkedin\.com\/in\/|github\.com\/)[A-Za-z0-9_.\-/]+/i;
 
-const SECTION_GROUPS = [
+export const SECTION_GROUPS = [
   {
     key: 'experience',
     re: /\b((?:work|professional|operational|relevant|clinical)?\s*(?:experience|employment|work history|career|practicum)|الخبرات|الخبرة العملية|التاريخ الوظيفي)\b/i,

@@ -636,8 +636,9 @@ progress.progress-ring::-moz-progress-bar {
   top: 4.9rem;
 }
 
-/* Crisp A4 Paper Preview (Always clean white sheet for realistic PDF print view) */
+/* Crisp A4 Paper Preview & Print Customization */
 .cv-paper {
+  --cv-accent: #0f172a;
   background: #ffffff;
   color: #0f172a;
   border: 1px solid var(--border);
@@ -647,13 +648,189 @@ progress.progress-ring::-moz-progress-bar {
   line-height: 1.55;
 }
 
+.cv-paper.cv-density-compact {
+  padding: clamp(1rem, 2.2vw, 1.65rem);
+  line-height: 1.42;
+}
+
+.cv-paper.cv-density-airy {
+  padding: clamp(1.75rem, 3.6vw, 2.75rem);
+  line-height: 1.72;
+}
+
+.cv-paper.cv-tpl-bilingual .cv-header {
+  background: color-mix(in oklab, var(--cv-accent) 9%, #ffffff);
+  padding: 1rem 1.1rem;
+  border-radius: 9px;
+  border-bottom: none !important;
+}
+
+.cv-paper.cv-tpl-nordic .cv-sec-title {
+  border-bottom: none !important;
+  border-inline-start: 3.5px solid var(--cv-accent);
+  padding-inline-start: 0.55rem;
+}
+
+.cv-paper .cv-tag {
+  display: inline-block;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+  padding: 0.16rem 0.55rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+/* Native <details> Accordion (modern-web-guidance `accordion`) */
+.sg-accordion {
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-alt);
+}
+
+.sg-accordion > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.68rem 0.9rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.sg-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sg-accordion > summary::before {
+  content: "";
+  inline-size: 1em;
+  block-size: 1em;
+  flex-shrink: 0;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+  rotate: -90deg;
+}
+
+.sg-accordion > summary:dir(rtl)::before {
+  rotate: 90deg;
+}
+
+.sg-accordion[open] > summary::before {
+  rotate: 0deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sg-accordion > summary::before {
+    transition: rotate 0.18s ease;
+  }
+  .sg-accordion::details-content {
+    transition: block-size 0.24s ease, content-visibility 0.24s ease;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.sg-accordion::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.sg-accordion:not([open])::details-content {
+  block-size: 0;
+}
+
+.sg-accordion-body {
+  padding: 0 0.9rem 0.9rem;
+  display: grid;
+  gap: 0.65rem;
+}
+
+/* Color Swatches & Customization Controls */
+.swatch-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.swatch-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 2px solid var(--border);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  padding: 0;
+}
+
+.swatch-btn[aria-checked="true"] {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.color-input-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.color-input-pill input[type="color"] {
+  width: 22px;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.toggle-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.toggle-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+
+@media (forced-colors: active) {
+  .swatch-btn,
+  .cv-paper {
+    forced-color-adjust: none;
+  }
+}
+
 @media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
   .no-print {
     display: none !important;
   }
   body {
     background: #ffffff !important;
     color: #000000 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
   .cv-split {
     display: block !important;
